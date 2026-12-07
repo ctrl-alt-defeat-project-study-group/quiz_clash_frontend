@@ -1,4 +1,5 @@
-import React, { useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import {
   Activity,
   AlertTriangle,
@@ -22,11 +23,17 @@ import {
   Verified,
   X
 } from 'lucide-react';
+import { useApp } from '../context/AppContext';
+import * as api from '../services/api';
+import type { ApiAdminStats } from '../types/quiz';
 
 
 type Metric = 'users' | 'quizzes' | 'both';
 
 const iconClass = 'shrink-0';
+
+const formatMetric = (value: number | undefined): string =>
+  value === undefined ? '—' : value.toLocaleString();
 
 const Sparkline: React.FC<{ color: string; path: string }> = ({ color, path }) => (
   <svg className="h-6 w-20" fill="none" viewBox="0 0 80 24" aria-hidden="true">
@@ -44,8 +51,37 @@ const MetricIcon: React.FC<{ children: React.ReactNode; className?: string }> = 
 );
 
 const AdminPage: React.FC = () => {
+  const { user, logout, uiLanguage, getErrorMessage } = useApp();
+  const navigate = useNavigate();
   const [metric, setMetric] = useState<Metric>('both');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [stats, setStats] = useState<ApiAdminStats | null>(null);
+  const [statsLoading, setStatsLoading] = useState(true);
+  const [statsError, setStatsError] = useState<string | null>(null);
+
+  const loadStats = useCallback(async () => {
+    setStatsLoading(true);
+    setStatsError(null);
+    try {
+      setStats(await api.getAdminStats(uiLanguage));
+    } catch (error) {
+      setStatsError(getErrorMessage(error));
+    } finally {
+      setStatsLoading(false);
+    }
+  }, [getErrorMessage, uiLanguage]);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      void loadStats();
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [loadStats]);
+
+  const handleSignOut = async () => {
+    await logout();
+    navigate('/login', { replace: true });
+  };
 
   const switchMetric = (nextMetric: Metric) => setMetric(nextMetric);
 
@@ -95,10 +131,10 @@ const AdminPage: React.FC = () => {
               <div className="flex h-8 w-8 items-center justify-center rounded-full bg-[var(--primary)] text-xs font-bold text-white">DW</div>
               <div className="flex flex-col">
                 <span className="text-[13px] font-semibold leading-tight">Admin</span>
-                <span className="font-mono text-xs leading-tight text-[var(--text-muted)]">Web Developer</span>
+                <span className="font-mono text-xs leading-tight text-[var(--text-muted)]">{user?.email ?? 'Web Developer'}</span>
               </div>
             </div>
-            <button className="rounded p-1 text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-elevated)] hover:text-[var(--danger-text)]" title="Sign Out" type="button" aria-label="Sign out">
+            <button className="rounded p-1 text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-elevated)] hover:text-[var(--danger-text)]" title="Sign Out" type="button" aria-label="Sign out" onClick={() => void handleSignOut()}>
               <LogOut size={18} aria-hidden="true" />
             </button>
           </div>
@@ -152,13 +188,13 @@ const AdminPage: React.FC = () => {
                 <option>Year to date</option>
               </select>
             </div>
-            <button className="flex h-9 w-9 items-center justify-center rounded-lg border border-[var(--border-subtle)] bg-white text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-elevated)] hover:text-[var(--text-main)]" title="Refresh Data" type="button" aria-label="Refresh data">
+            <button className="flex h-9 w-9 items-center justify-center rounded-lg border border-[var(--border-subtle)] bg-white text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-elevated)] hover:text-[var(--text-main)]" title="Refresh Data" type="button" aria-label="Refresh data" onClick={() => void loadStats()} disabled={statsLoading}>
               <RefreshCw size={18} />
             </button>
             <div className="mx-0.5 h-6 w-px bg-[var(--border-subtle)]" />
             <div className="flex items-center gap-2 pl-0.5">
               <div className="flex h-8 w-8 items-center justify-center rounded-full bg-[var(--primary)]"><PersonStanding size={18} className="text-white" /></div>
-              <span className="hidden text-[13px] font-medium lg:inline-block">Admin</span>
+              <span className="hidden text-[13px] font-medium lg:inline-block">{user?.display_name || user?.email || 'Admin'}</span>
             </div>
           </div>
         </header>
@@ -181,11 +217,18 @@ const AdminPage: React.FC = () => {
               </div>
 
               <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4" aria-label="Overview metrics">
-                <div className="flex flex-col justify-between rounded-xl bg-white p-4 shadow-sm transition-shadow hover:shadow-md"><div><div className="mb-3 flex items-center justify-between"><span className="text-[13px] font-medium text-[var(--text-muted)]">Total Users</span><MetricIcon className="bg-[var(--bg-subtle)] text-[var(--primary)]"><Users size={20} /></MetricIcon></div><span className="text-[32px] font-bold tracking-tight">12,840</span></div><div className="mt-4 flex items-center justify-between border-t border-[var(--border-subtle)] pt-2"><div className="flex items-center gap-1 text-xs font-semibold text-[var(--secondary)]"><TrendingUp size={15} /><span>+8.4%</span><span className="font-normal text-[var(--text-muted)]">vs prev 30d</span></div><Sparkline color="var(--primary)" path="M2 19 L16 16 L30 18 L44 11 L58 13 L72 5 L78 6" /></div></div>
-                <div className="flex flex-col justify-between rounded-xl bg-white p-4 shadow-sm transition-shadow hover:shadow-md"><div><div className="mb-3 flex items-center justify-between"><span className="text-[13px] font-medium text-[var(--text-muted)]">Active Today</span><MetricIcon className="bg-[var(--bg-elevated)] text-[var(--secondary)]"><Activity size={20} /></MetricIcon></div><span className="text-[32px] font-bold tracking-tight">1,286</span></div><div className="mt-4 flex items-center justify-between border-t border-[var(--border-subtle)] pt-2"><div className="flex items-center gap-1 text-xs font-semibold text-[var(--secondary)]"><TrendingUp size={15} /><span>+5.2%</span><span className="font-normal text-[var(--text-muted)]">today</span></div><Sparkline color="var(--secondary)" path="M2 20 L16 15 L28 17 L42 10 L56 12 L68 4 L78 5" /></div></div>
-                <div className="flex flex-col justify-between rounded-xl bg-white p-4 shadow-sm transition-shadow hover:shadow-md"><div><div className="mb-3 flex items-center justify-between"><span className="text-[13px] font-medium text-[var(--text-muted)]">Quizzes Generated</span><MetricIcon className="bg-[var(--bg-elevated)] text-[var(--primary)]"><Target size={20} /></MetricIcon></div><span className="text-[32px] font-bold tracking-tight">3,492</span></div><div className="mt-4 flex items-center justify-between border-t border-[var(--border-subtle)] pt-2"><div className="flex items-center gap-1 text-xs font-semibold text-[var(--secondary)]"><TrendingUp size={15} /><span>+12.8%</span><span className="font-normal text-[var(--text-muted)]">vs prev 30d</span></div><Sparkline color="var(--primary)" path="M2 22 L14 18 L28 19 L44 9 L58 11 L70 3 L78 2" /></div></div>
-                <div className="flex flex-col justify-between rounded-xl bg-white p-4 shadow-sm transition-shadow hover:shadow-md"><div><div className="mb-3 flex items-center justify-between"><span className="text-[13px] font-medium text-[var(--text-muted)]">Coin Revenue</span><MetricIcon className="bg-[#ffdbcc] text-[#7e3000]"><Coins size={20} /></MetricIcon></div><span className="text-[32px] font-bold tracking-tight">฿ 486,250</span></div><div className="mt-4 flex items-center justify-between border-t border-[var(--border-subtle)] pt-2"><div className="flex items-center gap-1 text-xs font-semibold text-[var(--secondary)]"><TrendingUp size={15} /><span>+14.6%</span><span className="font-normal text-[var(--text-muted)]">vs prev 30d</span></div><Sparkline color="#7e3000" path="M2 18 L16 17 L32 12 L44 14 L58 7 L70 5 L78 2" /></div></div>
+                <div className="flex flex-col justify-between rounded-xl bg-white p-4 shadow-sm transition-shadow hover:shadow-md"><div><div className="mb-3 flex items-center justify-between"><span className="text-[13px] font-medium text-[var(--text-muted)]">Total Users</span><MetricIcon className="bg-[var(--bg-subtle)] text-[var(--primary)]"><Users size={20} /></MetricIcon></div><span className="text-[32px] font-bold tracking-tight">{statsLoading ? '…' : formatMetric(stats?.total_users)}</span></div><div className="mt-4 flex items-center justify-between border-t border-[var(--border-subtle)] pt-2"><div className="flex items-center gap-1 text-xs font-semibold text-[var(--secondary)]"><TrendingUp size={15} /><span className="font-normal text-[var(--text-muted)]">database total</span></div><Sparkline color="var(--primary)" path="M2 19 L16 16 L30 18 L44 11 L58 13 L72 5 L78 6" /></div></div>
+                <div className="flex flex-col justify-between rounded-xl bg-white p-4 shadow-sm transition-shadow hover:shadow-md"><div><div className="mb-3 flex items-center justify-between"><span className="text-[13px] font-medium text-[var(--text-muted)]">Active Users</span><MetricIcon className="bg-[var(--bg-elevated)] text-[var(--secondary)]"><Activity size={20} /></MetricIcon></div><span className="text-[32px] font-bold tracking-tight">{statsLoading ? '…' : formatMetric(stats?.active_users)}</span></div><div className="mt-4 flex items-center justify-between border-t border-[var(--border-subtle)] pt-2"><div className="flex items-center gap-1 text-xs font-semibold text-[var(--secondary)]"><TrendingUp size={15} /><span className="font-normal text-[var(--text-muted)]">database active flag</span></div><Sparkline color="var(--secondary)" path="M2 20 L16 15 L28 17 L42 10 L56 12 L68 4 L78 5" /></div></div>
+                <div className="flex flex-col justify-between rounded-xl bg-white p-4 shadow-sm transition-shadow hover:shadow-md"><div><div className="mb-3 flex items-center justify-between"><span className="text-[13px] font-medium text-[var(--text-muted)]">Quizzes Generated</span><MetricIcon className="bg-[var(--bg-elevated)] text-[var(--primary)]"><Target size={20} /></MetricIcon></div><span className="text-[32px] font-bold tracking-tight">{statsLoading ? '…' : formatMetric(stats?.total_quizzes)}</span></div><div className="mt-4 flex items-center justify-between border-t border-[var(--border-subtle)] pt-2"><div className="flex items-center gap-1 text-xs font-semibold text-[var(--secondary)]"><TrendingUp size={15} /><span className="font-normal text-[var(--text-muted)]">database total</span></div><Sparkline color="var(--primary)" path="M2 22 L14 18 L28 19 L44 9 L58 11 L70 3 L78 2" /></div></div>
+                <div className="flex flex-col justify-between rounded-xl bg-white p-4 shadow-sm transition-shadow hover:shadow-md"><div><div className="mb-3 flex items-center justify-between"><span className="text-[13px] font-medium text-[var(--text-muted)]">Coin Revenue</span><MetricIcon className="bg-[#ffdbcc] text-[#7e3000]"><Coins size={20} /></MetricIcon></div><span className="text-[32px] font-bold tracking-tight">—</span></div><div className="mt-4 flex items-center justify-between border-t border-[var(--border-subtle)] pt-2"><div className="flex items-center gap-1 text-xs font-semibold text-[var(--secondary)]"><TrendingUp size={15} /><span className="font-normal text-[var(--text-muted)]">payment data not in backend</span></div><Sparkline color="#7e3000" path="M2 18 L16 17 L32 12 L44 14 L58 7 L70 5 L78 2" /></div></div>
               </section>
+
+              {statsError && (
+                <div role="alert" className="flex items-center justify-between gap-3 rounded-lg border border-[#ffdad6] bg-[#fff5f4] px-4 py-3 text-sm text-[#93000a]">
+                  <span>{statsError}</span>
+                  <button className="font-semibold underline" type="button" onClick={() => void loadStats()}>Retry</button>
+                </div>
+              )}
 
               <section className="grid grid-cols-1 gap-4 lg:grid-cols-12">
                 <div className="flex flex-col justify-between rounded-xl bg-white p-6 shadow-sm lg:col-span-8">

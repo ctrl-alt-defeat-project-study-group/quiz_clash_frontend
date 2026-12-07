@@ -232,8 +232,8 @@ export const AuthPage: React.FC<AuthPageProps> = ({ mode }) => {
 
     setSubmitting(true);
     try {
-      await login(email.trim(), password);
-      navigate(redirectTo, { replace: true });
+      const profile = await login(email.trim(), password);
+      navigate(profile.role === 'admin' ? '/admin' : redirectTo, { replace: true });
     } catch (err) {
       const msg = getErrorMessage(err);
       setError(msg);
